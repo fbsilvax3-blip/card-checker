@@ -1,7 +1,17 @@
+# Usa a imagem oficial do PHP com CLI
 FROM php:8.2-cli
 
-# Instala a extensão curl (necessária para o seu script chamar a API da Stripe)
-RUN docker-php-ext-install curl
+# Instala dependências do sistema:
+# - libcurl-dev: bibliotecas de desenvolvimento para o cURL
+# - gcc: compilador C (necessário para compilar a extensão)
+# - make: ferramenta de build
+RUN apt-get update && apt-get install -y \
+    libcurl4-openssl-dev \
+    gcc \
+    make \
+    && docker-php-ext-install curl \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
 # Define o diretório de trabalho
 WORKDIR /app
