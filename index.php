@@ -3,7 +3,7 @@
 // Card Checker Pro - Stripe API Validator (Versão Final Corrigida)
 
 // CONFIGURAÇÃO
-$api_key = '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';
+$api_key = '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';
 $delay_ms = 100; // Delay entre requisições (ms)
 
 // LÓGICA DE PROCESSAMENTO (API)
