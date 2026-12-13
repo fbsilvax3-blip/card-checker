@@ -1,6 +1,6 @@
 <?php
 // index.php
-// Card Checker Pro - Stripe API Validator (Versão Final)
+// Card Checker Pro - Stripe API Validator (Versão Final Corrigida)
 
 // CONFIGURAÇÃO
 $api_key = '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';
@@ -110,6 +110,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $status = 'INVALID_REQ';
             } elseif (strpos($code_lower, 'unsupported_publishable_key') !== false) {
                 $status = 'KEY_ERROR';
+            } elseif (strpos($code_lower, 'amount_too_small') !== false) {
+                $status = 'AMOUNT_ERROR';
             }
             
             // Se ainda for DEAD, mostra o código técnico no status
@@ -155,11 +157,10 @@ function luhn_check($number) {
 
 function check_stripe($key, $cc, $mes, $ano, $cvv) {
     // 1. Criar um PaymentIntent para obter um client_secret
-    // Isso garante que a tokenização seja feita no contexto de uma transação,
-    // evitando o erro 'unsupported_publishable_key_tokenization_surface'.
+    // Usamos 100 centavos ($1.00) para evitar erros de 'amount_too_small'
     
     $pi_payload = [
-        'amount' => 100, // 1 centavo
+        'amount' => 100, // $1.00 USD
         'currency' => 'usd',
         'capture_method' => 'manual',
         'payment_method_types[]' => 'card',
@@ -196,23 +197,18 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
     
     $client_secret = $pi_data['client_secret'];
     
-    // 2. Criar o PaymentMethod usando o client_secret
+    // 2. Criar o PaymentMethod
+    // Removemos billing_details para evitar PARAM_ERROR em BINs internacionais
+    // A tokenização será feita diretamente com a pk_live_
+    
     $ch = curl_init();
     $url = 'https://api.stripe.com/v1/payment_methods';
     
     $payload = [
         'type' => 'card',
-        'billing_details[name]' => 'Card Checker',
-        'billing_details[email]' => 'checker@example.com',
-        'billing_details[address][line1]' => '123 Main St',
-        'billing_details[address][city]' => 'New York',
-        'billing_details[address][state]' => 'NY',
-        'billing_details[address][country]' => 'US',
-        'billing_details[address][postal_code]' => '10001',
         'card[number]' => $cc,
         'card[exp_month]' => $mes,
-        'card[exp_year]' => $ano,
-        'client_secret' => $client_secret
+        'card[exp_year]' => $ano
     ];
     
     // Adiciona CVV se não estiver vazio
@@ -301,7 +297,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
             flex: 1;
             min-height: 0;
         }
-        .pane {
+          .pane {
             display: flex;
             flex-direction: column;
             background: var(--panel);
@@ -410,7 +406,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
 <div class="header">
     <h2 style="margin:0; color:#fff;">🛡️ Card Checker Pro</h2>
     <div class="stats">
-         <div class="stat-box">Total: <span id="stat-total">0</span></div>
+        <div class="stat-box">Total: <span id="stat-total">0</span></div>
         <div class="stat-box stat-live">Live: <span id="stat-live">0</span></div>
         <div class="stat-box stat-dead">Dead: <span id="stat-dead">0</span></div>
         <div class="stat-box stat-expired">Exp/CVV: <span id="stat-exp">0</span></div>
@@ -543,7 +539,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
             if (countLive === 0) {
                 statusIndicator.innerHTML = '<span style="color:var(--dead);">Nenhum LIVE.</span>';
             } else {
-                statusIndicator.innerHTML = `<span style="color:var(--live);">${countLive} LIVEs.</span>`;
+                             statusIndicator.innerHTML = `<span style="color:var(--live);">${countLive} LIVEs.</span>`;
             }
 
         } catch (err) {
