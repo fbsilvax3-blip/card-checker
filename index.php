@@ -1,6 +1,6 @@
 <?php
 // index.php
-// Card Checker Pro - Stripe API Validator (Otimizado para evitar parameter_unknown)
+// Card Checker Pro - Stripe API Validator (Versão Final)
 
 // CONFIGURAÇÃO
 $api_key = 'pk_live_51Ra3gxCZyp0hMq84aMW6HqCmFQKxZDEr63sRJuBajDzFrQhLcvT2KO9AHGtv0feU85stgEZHyFYuw8vmgJvwmjZJ00ALjfgBPT';
@@ -55,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
         $data = json_decode($response, true);
         
+        // Verifica se é um PaymentMethod válido
         $is_live = isset($data['id']) && strpos($data['id'], 'pm_') !== false;
         
         if ($is_live) {
@@ -107,6 +108,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $status = 'PARAM_ERROR';
             } elseif (strpos($code_lower, 'invalid_request') !== false) {
                 $status = 'INVALID_REQ';
+            } elseif (strpos($code_lower, 'unsupported_publishable_key') !== false) {
+                $status = 'KEY_ERROR';
             }
             
             // Se ainda for DEAD, mostra o código técnico no status
@@ -151,13 +154,51 @@ function luhn_check($number) {
 }
 
 function check_stripe($key, $cc, $mes, $ano, $cvv) {
+    // 1. Criar um PaymentIntent para obter um client_secret
+    // Isso garante que a tokenização seja feita no contexto de uma transação,
+    // evitando o erro 'unsupported_publishable_key_tokenization_surface'.
+    
+    $pi_payload = [
+        'amount' => 1, // 1 centavo
+        'currency' => 'usd',
+        'capture_method' => 'manual',
+        'payment_method_types[]' => 'card',
+        'description' => 'Card Checker Validation'
+    ];
+    
+    $ch = curl_init();
+    curl_setopt_array($ch, [
+        CURLOPT_URL => 'https://api.stripe.com/v1/payment_intents',
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => http_build_query($pi_payload),
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $key,
+            'Content-Type: application/x-www-form-urlencoded',
+            'User-Agent: CardChecker/1.0'
+        ],
+        CURLOPT_TIMEOUT => 10,
+        CURLOPT_CONNECTTIMEOUT => 5
+    ]);
+    
+    $pi_response = curl_exec($ch);
+    if (curl_errno($ch)) {
+        return false;
+    }
+    curl_close($ch);
+    
+    $pi_data = json_decode($pi_response, true);
+    
+    if (!isset($pi_data['client_secret'])) {
+        // Se não conseguiu criar o PI, retorna o erro do PI
+        return $pi_response;
+    }
+    
+    $client_secret = $pi_data['client_secret'];
+    
+    // 2. Criar o PaymentMethod usando o client_secret
     $ch = curl_init();
     $url = 'https://api.stripe.com/v1/payment_methods';
-    
-    // ESTRATÉGIA: Usar endereço US padrão para evitar parameter_unknown em BINs BR
-    // A Stripe valida o cartão contra o BIN. Se o banco tiver bloqueio internacional,
-    // retornará DO_NOT_HONOR, o que é um resultado válido de "Dead/Restricted".
-    // Isso evita o erro de parsing de endereço BR.
     
     $payload = [
         'type' => 'card',
@@ -170,7 +211,8 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
         'billing_details[address][postal_code]' => '10001',
         'card[number]' => $cc,
         'card[exp_month]' => $mes,
-        'card[exp_year]' => $ano
+        'card[exp_year]' => $ano,
+        'client_secret' => $client_secret
     ];
     
     // Adiciona CVV se não estiver vazio
@@ -257,7 +299,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
             grid-template-columns: 1fr 1fr;
             gap: 20px;
             flex: 1;
-            min-height: 0; /* Importante para o overflow funcionar em grid */
+            min-height: 0;
         }
         .pane {
             display: flex;
@@ -266,7 +308,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
             border: 1px solid #333;
             border-radius: 8px;
             padding: 10px;
-            min-height: 0; /* Importante para o overflow funcionar em grid */
+            min-height: 0;
         }
         .pane-header {
             font-size: 1.1em;
@@ -317,7 +359,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
         }
         #results {
             flex: 1;
-            overflow-y: auto; /* Scroll interno garantido */
+            overflow-y: auto;
             background: #111;
             border: 1px solid #333;
             border-radius: 4px;
@@ -368,7 +410,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
 <div class="header">
     <h2 style="margin:0; color:#fff;">🛡️ Card Checker Pro</h2>
     <div class="stats">
-        <div class="stat-box">Total: <span id="stat-total">0</span></div>
+         <div class="stat-box">Total: <span id="stat-total">0</span></div>
         <div class="stat-box stat-live">Live: <span id="stat-live">0</span></div>
         <div class="stat-box stat-dead">Dead: <span id="stat-dead">0</span></div>
         <div class="stat-box stat-expired">Exp/CVV: <span id="stat-exp">0</span></div>
