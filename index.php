@@ -159,7 +159,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
     // evitando o erro 'unsupported_publishable_key_tokenization_surface'.
     
     $pi_payload = [
-        'amount' => 1, // 1 centavo
+        'amount' => 100, // 1 centavo
         'currency' => 'usd',
         'capture_method' => 'manual',
         'payment_method_types[]' => 'card',
