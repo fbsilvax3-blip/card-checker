@@ -1,6 +1,6 @@
 <?php
 // index.php
-// Card Checker Pro - Stripe API Validator
+// Card Checker Pro - Stripe API Validator (Otimizado para evitar parameter_unknown)
 
 // CONFIGURAÇÃO
 $api_key = 'pk_live_51Ra3gxCZyp0hMq84aMW6HqCmFQKxZDEr63sRJuBajDzFrQhLcvT2KO9AHGtv0feU85stgEZHyFYuw8vmgJvwmjZJ00ALjfgBPT';
@@ -103,6 +103,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $status = 'PICKUP_CARD';
             } elseif (strpos($code_lower, 'call_issuer') !== false) {
                 $status = 'CALL_ISSUER';
+            } elseif (strpos($code_lower, 'parameter_unknown') !== false) {
+                $status = 'PARAM_ERROR';
+            } elseif (strpos($code_lower, 'invalid_request') !== false) {
+                $status = 'INVALID_REQ';
             }
             
             // Se ainda for DEAD, mostra o código técnico no status
@@ -150,43 +154,26 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
     $ch = curl_init();
     $url = 'https://api.stripe.com/v1/payment_methods';
     
-    // Detecção de BIN para escolher o endereço de faturamento
-    $bin = substr($cc, 0, 2);
-    if ($bin == '55' || $bin == '43' || $bin == '50' || $bin == '51' || $bin == '52' || $bin == '53' || $bin == '54' || $bin == '56' || $bin == '57' || $bin == '58' || $bin == '59') {
-        // BINs Brasileiros Comuns (Bradesco, Itaú, Santander, etc.)
-        $address = [
-            'line1' => 'Av. Paulista, 1000',
-            'city' => 'Sao Paulo',
-            'state' => 'SP',
-            'country' => 'BR',
-            'postal_code' => '01310-100'
-        ];
-    } else {
-        // Padrão EUA
-        $address = [
-            'line1' => '123 Main St',
-            'city' => 'New York',
-            'state' => 'NY',
-            'country' => 'US',
-            'postal_code' => '10001'
-        ];
-    }
-
+    // ESTRATÉGIA: Usar endereço US padrão para evitar parameter_unknown em BINs BR
+    // A Stripe valida o cartão contra o BIN. Se o banco tiver bloqueio internacional,
+    // retornará DO_NOT_HONOR, o que é um resultado válido de "Dead/Restricted".
+    // Isso evita o erro de parsing de endereço BR.
+    
     $payload = [
         'type' => 'card',
         'billing_details[name]' => 'Card Checker',
         'billing_details[email]' => 'checker@example.com',
-        'billing_details[address][line1]' => $address['line1'],
-        'billing_details[address][city]' => $address['city'],
-        'billing_details[address][state]' => $address['state'],
-        'billing_details[address][country]' => $address['country'],
-        'billing_details[address][postal_code]' => $address['postal_code'],
+        'billing_details[address][line1]' => '123 Main St',
+        'billing_details[address][city]' => 'New York',
+        'billing_details[address][state]' => 'NY',
+        'billing_details[address][country]' => 'US',
+        'billing_details[address][postal_code]' => '10001',
         'card[number]' => $cc,
         'card[exp_month]' => $mes,
-        'card[exp_year]' => $ano,
-        'card[brand]' => 'auto'
+        'card[exp_year]' => $ano
     ];
     
+    // Adiciona CVV se não estiver vazio
     if (!empty($cvv)) {
         $payload['card[cvc]'] = $cvv;
     }
