@@ -1,10 +1,13 @@
 <?php
 // index.php
-// Card Checker - Stripe API Validator (CVV Opcional)
+// Card Checker Pro - Stripe API Validator
 
+// CONFIGURAÇÃO
+// Substitua pela sua Publishable Key (pk_live_... ou pk_test_...)
 $api_key = 'pk_live_51Ra3gxCZyp0hMq84aMW6HqCmFQKxZDEr63sRJuBajDzFrQhLcvT2KO9AHGtv0feU85stgEZHyFYuw8vmgJvwmjZJ00ALjfgBPT';
-$delay_ms = 100; // Delay entre requisições (ms)
+$delay_ms = 100; // Delay entre requisições (ms) para evitar rate limit da Stripe
 
+// LÓGICA DE PROCESSAMENTO (API)
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $input = $_POST['cards'] ?? '';
     $lines = array_filter(explode("\n", $input));
@@ -30,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ano = (int)trim($parts[2]);
         $cvv = trim($parts[3]); // Pode ser vazio
         
-        // 1. Validação Luhn Local
+        // 1. Validação Luhn Local (Filtro rápido de números inválidos)
         if (!luhn_check($cc)) {
             $results[] = ['input' => $line, 'status' => 'INVALID_LUHN', 'reason' => 'Falha no algoritmo de Luhn'];
             continue;
@@ -65,10 +68,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $last4 = $data['card']['last4'] ?? '****';
             $funding = $data['card']['funding'] ?? 'unknown';
             
-            // Se o CVV foi enviado e está errado, a Stripe geralmente ainda cria o PM,
-            // mas pode indicar no erro ou em contextos de teste. 
-            // No entanto, para "Live", o mais importante é que o número foi aceito pelo emissor.
-            
             $results[] = [
                 'input' => $line,
                 'status' => 'LIVE',
@@ -77,6 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'last4' => $last4
             ];
         } else {
+            // Tratamento de Erros da Stripe
             $reason = 'Unknown Error';
             $code = 'UNKNOWN';
             
@@ -88,6 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $reason = $data['errors'][0]['message'] ?? 'Erro de campo';
             }
             
+            // Mapeamento de Status
             $status = 'DEAD';
             if (strpos($code, 'expired_card') !== false) {
                 $status = 'EXPIRED';
@@ -113,7 +114,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ];
         }
         
-        usleep($delay_ms * 1000); // Throttling
+        // Throttling: Pausa breve para não sobrecarregar a API
+        usleep($delay_ms * 1000); 
     }
     
     header('Content-Type: application/json');
@@ -121,7 +123,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// Função Luhn
+// FUNÇÕES AUXILIARES PHP
+
+// Validação Luhn
 function luhn_check($number) {
     $number = preg_replace('/\D/', '', $number);
     $sum = 0;
@@ -140,7 +144,7 @@ function luhn_check($number) {
     return ($sum % 10 === 0);
 }
 
-// Função de Chamada Curl
+// Chamada cURL para a Stripe
 function check_stripe($key, $cc, $mes, $ano, $cvv) {
     $ch = curl_init();
     $url = 'https://api.stripe.com/v1/payment_methods';
@@ -192,7 +196,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <title>Card Checker Pro (CVV Opcional)</title>
+    <title>Card Checker Pro</title>
     <style>
         :root {
             --bg: #1e1e1e;
@@ -213,6 +217,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
             display: flex;
             flex-direction: column;
             height: 100vh;
+            box-sizing: border-box;
         }
         .header {
             display: flex;
@@ -303,6 +308,7 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
             border-bottom: 1px solid #222;
             display: flex;
             justify-content: space-between;
+            align-items: center;
         }
         .badge {
             padding: 2px 6px;
@@ -311,12 +317,26 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
             font-weight: bold;
             min-width: 100px;
             text-align: center;
+            flex-shrink: 0;
+            margin-left: 10px;
         }
         .bg-live { background: rgba(0, 200, 83, 0.2); color: var(--live); border: 1px solid var(--live); }
         .bg-dead { background: rgba(213, 0, 0, 0.2); color: var(--dead); border: 1px solid var(--dead); }
         .bg-expired { background: rgba(255, 171, 0, 0.2); color: var(--warn); border: 1px solid var(--warn); }
         .bg-error { background: rgba(255, 82, 82, 0.2); color: var(--err); border: 1px solid var(--err); }
         .bg-neutral { background: #333; color: #aaa; border: 1px solid #555; }
+        
+        .spinner {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #fff;
+            border-radius: 50%;
+            border-top-color: transparent;
+            animation: spin 1s linear infinite;
+            vertical-align: middle;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
     </style>
 </head>
 <body>
@@ -352,4 +372,144 @@ function check_stripe($key, $cc, $mes, $ano, $cvv) {
             <span id="status-indicator"></span>
         </div>
         <div id="results">
-            <div style="color
+            <div style="color:#666;">Aguardando input... Cole seus cartões no painel à esquerda e clique em Start.</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let liveCards = [];
+
+    function clearInput() {
+        document.getElementById('input-area').value = '';
+        document.getElementById('results').innerHTML = '<div style="color:#666;">Aguardando input...</div>';
+        liveCards = [];
+        updateStats(0, 0, 0, 0);
+    }
+
+    function updateStats(total, live, dead, exp) {
+        document.getElementById('stat-total').innerText = total;
+        document.getElementById('stat-live').innerText = live;
+        document.getElementById('stat-dead').innerText = dead;
+        document.getElementById('stat-exp').innerText = exp;
+    }
+
+    async function startCheck() {
+        const input = document.getElementById('input-area').value.trim();
+        if (!input) {
+            alert("Por favor, insira pelo menos um cartão.");
+            return;
+        }
+
+        const btnStart = document.getElementById('btn-start');
+        const statusIndicator = document.getElementById('status-indicator');
+        const resultsDiv = document.getElementById('results');
+
+        // Limpa resultados anteriores e prepara UI
+        resultsDiv.innerHTML = '<div style="text-align:center; padding: 20px;"><span class="spinner"></span> Processando... Aguarde.</div>';
+        btnStart.disabled = true;
+        statusIndicator.innerHTML = '';
+        liveCards = [];
+
+        // Contagem inicial de linhas para o total
+        const totalLines = input.split('\n').filter(l => l.trim()).length;
+        updateStats(totalLines, 0, 0, 0);
+
+        try {
+            // Envia o POST para o mesmo arquivo
+            const formData = new FormData();
+            formData.append('cards', input);
+
+            const response = await fetch(window.location.href, {
+                method: 'POST',
+                body: formData,
+                headers: {
+                    'Accept': 'application/json'
+                }
+            });
+
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+
+            const data = await response.json();
+
+            // Renderiza os resultados
+            let html = '';
+            let countLive = 0;
+            let countDead = 0;
+            let countExp = 0;
+            let total = data.length;
+
+            data.forEach(item => {
+                let badgeClass = 'bg-neutral';
+                let statusText = item.status;
+                
+                if (item.status === 'LIVE') {
+                    badgeClass = 'bg-live';
+                    countLive++;
+                    liveCards.push(item.input);
+                } else if (item.status === 'EXPIRED' || item.status === 'WRONG_CVV') {
+                    badgeClass = 'bg-expired';
+                    countExp++;
+                } else if (item.status !== 'API_ERROR' && item.status !== 'PARSE_ERROR') {
+                    badgeClass = 'bg-dead';
+                    countDead++;
+                } else {
+                    badgeClass = 'bg-error';
+                    countDead++; // Conta erros como não-live
+                }
+
+                // Formata a linha de resultado
+                const safeInput = item.input.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                const safeReason = item.reason.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                
+                html += `
+                    <div class="result-row">
+                        <span style="flex:1; word-break: break-all;" title="${safeReason}">${safeInput}</span>
+                        <span class="badge ${badgeClass}">${statusText}</span>
+                    </div>
+                `;
+            });
+
+            resultsDiv.innerHTML = html;
+            updateStats(total, countLive, countDead, countExp);
+            
+            if (countLive === 0) {
+                statusIndicator.innerHTML = '<span style="color:var(--dead);">Nenhum LIVE encontrado.</span>';
+            } else {
+                statusIndicator.innerHTML = `<span style="color:var(--live);">${countLive} LIVE(s) encontrado(s).</span>`;
+            }
+
+        } catch (err) {
+            resultsDiv.innerHTML = `<div style="color:var(--err); padding: 10px;">Erro na comunicação com o servidor: ${err.message}</div>`;
+            statusIndicator.innerHTML = '<span style="color:var(--err);">Erro.</span>';
+        } finally {
+            btnStart.disabled = false;
+        }
+    }
+
+    function copyLive() {
+        if (liveCards.length === 0) {
+            alert("Não há cartões LIVE para copiar.");
+            return;
+        }
+        const textToCopy = liveCards.join('\n');
+        navigator.clipboard.writeText(textToCopy).then(() => {
+            alert(`${liveCards.length} cartões LIVE copiados para a área de transferência!`);
+        }).catch(err => {
+            console.error('Falha ao copiar: ', err);
+            // Fallback para navegadores antigos
+            const textArea = document.createElement("textarea");
+            textArea.value = textToCopy;
+            document.body.appendChild(textArea);
+            textArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textArea);
+            alert(`${liveCards.length} cartões LIVE copiados!`);
+        });
+    }
+</script>
+
+</body>
+</html>
